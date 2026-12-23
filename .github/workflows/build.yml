@@ -19,7 +19,7 @@ jobs:
         run: |
           mkdir -p "$HOME/.local/bin"
           curl -fsSL https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh -o /tmp/install-arduino-cli.sh
-          sh /tmp/install-arduino-cli.sh -b "$HOME/.local/bin"
+          BINDIR="$HOME/.local/bin" sh /tmp/install-arduino-cli.sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Install ESP32 Arduino core 3.3.4
