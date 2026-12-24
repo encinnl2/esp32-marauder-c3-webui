@@ -2102,21 +2102,29 @@ void WiFiScan::RunSetup() {
 
     //Serial.println("Initializing WiFi...");
 
-    esp_wifi_init(&cfg);
-    #ifdef HAS_IDF_3
-      esp_wifi_set_country(&country);
-      esp_event_loop_create_default();
+    #ifdef HAS_WEBUI
+      // The WebUI initializes the WiFi driver through Arduino's WiFi library
+      // and owns the softAP. Starting a raw driver here and tearing it down
+      // again before Arduino init is fragile on the ESP32-C3; leave the driver
+      // uninitialized until WebUI::begin() brings it up.
+      this->wifi_initialized = false;
+    #else
+      esp_wifi_init(&cfg);
+      #ifdef HAS_IDF_3
+        esp_wifi_set_country(&country);
+        esp_event_loop_create_default();
+      #endif
+      esp_wifi_set_mode(WIFI_AP_STA);
+      esp_wifi_start();
+      this->wifi_initialized = true;
+      esp_wifi_get_mac(WIFI_IF_STA, this->sta_mac);
+      delay(10);
+      esp_wifi_get_mac(WIFI_IF_AP, this->ap_mac);
+      //Serial.println("Setting MAC...");
+      this->setMac();
+      //Serial.println("Shutting down WiFi...");
+      this->shutdownWiFi();
     #endif
-    esp_wifi_set_mode(WIFI_AP_STA);
-    esp_wifi_start();
-    this->wifi_initialized = true;
-    esp_wifi_get_mac(WIFI_IF_STA, this->sta_mac);
-    delay(10);
-    esp_wifi_get_mac(WIFI_IF_AP, this->ap_mac);
-    //Serial.println("Setting MAC...");
-    this->setMac();
-    //Serial.println("Shutting down WiFi...");
-    this->shutdownWiFi();
   #endif
 
   this->initWiFi(1);
@@ -4485,6 +4493,11 @@ void WiFiScan::setMac() {
   esp_wifi_get_mode(&currentWiFiMode);
   esp_wifi_set_mac(WIFI_IF_AP, this->ap_mac);
   esp_wifi_set_mac(WIFI_IF_STA, this->sta_mac);
+}
+
+void WiFiScan::loadMacAddresses() {
+  esp_wifi_get_mac(WIFI_IF_STA, this->sta_mac);
+  esp_wifi_get_mac(WIFI_IF_AP, this->ap_mac);
 }
 
 void WiFiScan::RunSetMac(uint8_t * mac, bool ap) {

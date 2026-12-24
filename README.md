@@ -32,6 +32,12 @@ Wi-Fi radio operations take the radio away from the softAP while running; the
 WebUI times them out automatically and restores `Marauder-C3`. BLE operations
 keep the AP online.
 
+The WebUI initializes the Wi-Fi driver once through Arduino's WiFi library
+(no raw init/deinit handoff) and caps softAP TX power at 8.5 dBm, which avoids
+the invisible-softAP problem seen on some ESP32-C3 SuperMini boards at
+default/max TX power. The serial CLI logs `[WebUI]` startup diagnostics for
+Wi-Fi init, softAP result, channel/config status, AP IP/mode and free heap.
+
 ## Firmware images
 
 Builds are produced by GitHub Actions (`.github/workflows/build.yml`) using

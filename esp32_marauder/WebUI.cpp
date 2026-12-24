@@ -245,24 +245,27 @@ void WebUI::begin() {
   Serial.println();
   Serial.println(F("[WebUI] ESP32 Marauder C3 WebUI started"));
   Serial.println(F("[WebUI] AP SSID: " WEBUI_AP_SSID "  password: " WEBUI_AP_PASS));
-  Serial.println(F("[WebUI] URL: http://192.168.4.1/"));
+  Serial.printf("[WebUI] AP IP: %s  mode: %d  heap: %u  URL: http://192.168.4.1/\n",
+                WiFi.softAPIP().toString().c_str(), (int)WiFi.getMode(),
+                (unsigned)ESP.getFreeHeap());
 }
 
 void WebUI::forceApRestart() {
-  if (!ap_stack_ready) {
-    // First boot: Marauder's WiFiScan::RunSetup() initialized the WiFi driver
-    // directly through esp_wifi_init(), bypassing Arduino's WiFi library.
-    // Release that raw driver once so Arduino's wifiLowLevelInit() can create
-    // its own netifs/event handlers and start the radio cleanly.
-    esp_wifi_set_promiscuous(false);
-    esp_wifi_set_mode(WIFI_MODE_NULL);
-    esp_wifi_stop();
-    esp_wifi_deinit();
+  bool changed = false;
 
-    if (!WiFi.mode(WIFI_AP_STA)) {
-      Serial.println(F("[WebUI] WiFi.mode(AP_STA) failed"));
+  if (!ap_stack_ready) {
+    // The WebUI owns the WiFi driver through Arduino's WiFi library. Under
+    // HAS_WEBUI, WiFiScan::RunSetup() deliberately leaves the raw driver
+    // uninitialized so this is the one and only init path.
+    wifi_mode_t before = WiFi.getMode();
+    bool mode_ok = WiFi.mode(WIFI_AP_STA);
+    if (mode_ok) {
+      ap_stack_ready = true;
+      wifi_scan_obj.loadMacAddresses();
     }
-    ap_stack_ready = true;
+    Serial.printf("[WebUI] WiFi init: mode(AP_STA)=%d before=%d after=%d\n",
+                  mode_ok ? 1 : 0, (int)before, (int)WiFi.getMode());
+    changed = true;
   }
 
   // After a scan/attack the driver is left in NULL/STA/AP mode by Marauder's
@@ -274,21 +277,43 @@ void WebUI::forceApRestart() {
   wifi_mode_t cm = WiFi.getMode();
   if ((cm & WIFI_MODE_AP) == 0) {
     if (cm != WIFI_MODE_NULL) {
-      WiFi.mode(WIFI_AP_STA);
+      bool ok = WiFi.mode(WIFI_AP_STA);
+      Serial.printf("[WebUI] restore WiFi.mode(AP_STA)=%d mode=%d\n",
+                    ok ? 1 : 0, (int)WiFi.getMode());
     } else {
       esp_wifi_set_storage(WIFI_STORAGE_RAM);
-      esp_wifi_set_mode(WIFI_MODE_APSTA);
-      esp_wifi_start();
+      esp_err_t mode_err = esp_wifi_set_mode(WIFI_MODE_APSTA);
+      esp_err_t start_err = esp_wifi_start();
+      Serial.printf("[WebUI] restore raw APSTA: set_mode=0x%x start=0x%x mode=%d\n",
+                    (unsigned)mode_err, (unsigned)start_err, (int)WiFi.getMode());
     }
+    changed = true;
   }
 
-  WiFi.softAP(WEBUI_AP_SSID, WEBUI_AP_PASS, 1, 0, 4);
-  esp_wifi_set_channel(1, WIFI_SECOND_CHAN_NONE);
+  bool ap_ok = WiFi.softAP(WEBUI_AP_SSID, WEBUI_AP_PASS, 1, 0, 4);
+  esp_err_t ch_err = esp_wifi_set_channel(1, WIFI_SECOND_CHAN_NONE);
 
   // Re-apply the AP IP and make sure the DHCP server is running after the
   // radio was taken away by a scan/attack.
-  WiFi.softAPConfig(IPAddress(192, 168, 4, 1), IPAddress(192, 168, 4, 1),
-                    IPAddress(255, 255, 255, 0));
+  bool cfg_ok = WiFi.softAPConfig(IPAddress(192, 168, 4, 1), IPAddress(192, 168, 4, 1),
+                                  IPAddress(255, 255, 255, 0));
+
+  // Some ESP32-C3 SuperMini boards do not radiate a usable softAP beacon at
+  // the default/max TX power (weak 3V3 rail / antenna matching). Cap TX power
+  // at 8.5 dBm so the AP is reliably visible and the board stays stable.
+  bool pwr_ok = WiFi.setTxPower(WIFI_POWER_8_5dBm);
+  IPAddress ip = WiFi.softAPIP();
+
+  bool healthy = ap_ok && cfg_ok && pwr_ok && ip != IPAddress(0, 0, 0, 0) &&
+                 (WiFi.getMode() & WIFI_MODE_AP) != 0;
+  uint32_t now = millis();
+  if (changed || !healthy || last_ap_log_at == 0 ||
+      (uint32_t)(now - last_ap_log_at) >= 10000) {
+    last_ap_log_at = now;
+    Serial.printf("[WebUI] AP softAP=%d ch=0x%x config=%d txpwr=%d ip=%s mode=%d\n",
+                  ap_ok ? 1 : 0, (unsigned)ch_err, cfg_ok ? 1 : 0, pwr_ok ? 1 : 0,
+                  ip.toString().c_str(), (int)WiFi.getMode());
+  }
 }
 
 bool WebUI::queueCommand(const String& cmd, uint32_t id) {

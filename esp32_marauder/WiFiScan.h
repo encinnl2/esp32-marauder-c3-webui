@@ -1150,6 +1150,7 @@ class WiFiScan
     bool RunGPSInfo(bool tracker = false, bool display = true, bool poi = false);
     void logPoint(String lat, String lon, float alt, String datetime, bool poi = false);
     void setMac();
+    void loadMacAddresses();
     void renderRawStats();
     void renderPacketRate();
     void displayAnalyzerString(String str);

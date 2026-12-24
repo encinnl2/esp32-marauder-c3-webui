@@ -68,6 +68,7 @@ class WebUI {
     volatile uint8_t radio_kind = 0; // 0 none, 1 Wi-Fi (AP drops), 2 BLE
     volatile uint32_t force_ap_restart_at = 0;
     bool ap_stack_ready = false;
+    uint32_t last_ap_log_at = 0;
     char radio_label[48] = {0};
 
     // Delayed start so the HTTP response can leave before the AP goes down
